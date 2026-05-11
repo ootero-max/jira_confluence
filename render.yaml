@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: jira-confluence-post
+    runtime: node
+    region: oregon
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # OpenAI key used by /api/ai/* routes. Set in Render dashboard.
+      - key: OPENAI_API_KEY
+        sync: false
+      # Optional: server-side Atlassian credentials. Leave unset to let
+      # users enter their own per-session in the UI.
+      - key: ATLASSIAN_BASE_URL
+        sync: false
+      - key: ATLASSIAN_EMAIL
+        sync: false
+      - key: ATLASSIAN_API_TOKEN
+        sync: false

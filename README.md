@@ -1,36 +1,118 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Backlog → Jira
 
-## Getting Started
+Push a structured backlog (Epics + Stories) into Jira from a CSV — with a clean review-and-confirm flow.
 
-First, run the development server:
+This is the **first vertical slice**: CSV import → review/edit → connect to Jira → confirm → push. Confluence publishing, AI enhancement, and `.xlsx` upload are next.
+
+## Getting started
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## How it works
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Import** — paste CSV or drop a `.csv` file. Click **Load example data** to try it instantly.
+2. **Review** — every field is editable inline. Bad rows are flagged. Remove what you don't want to push.
+3. **Connect** — provide your Jira base URL, email, and API token. Click **Test connection & load projects**, then pick a project.
+4. **Confirm** — preview every issue grouped by epic, then confirm in a modal.
+5. **Results** — per-issue success/failure with deep links into Jira.
 
-## Learn More
+## CSV format
 
-To learn more about Next.js, take a look at the following resources:
+Two formats are auto-detected. Headers are case-insensitive, and most columns are optional.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Jira-export style (recommended for real backlogs)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The parser looks for an `Issue Type` column. Each row is either an `Epic` or a `Story`; stories are grouped under their parent via `Epic Key`.
 
-## Deploy on Vercel
+| Column | Required | Notes |
+| --- | --- | --- |
+| Issue Type | yes | `Epic` or `Story`. Unknown values are skipped with a warning. |
+| Epic Key | yes* | Used to link Stories to Epics. Falls back to Epic Name if missing. |
+| Epic Name | optional | Epic's title in Jira. For Epic rows. |
+| Story Key | optional | Source-side identifier; not sent to Jira (Jira assigns its own). |
+| Summary | yes | Title for the row. For Epic rows it's also used as the description. |
+| User Story | optional | Story description (As a… I want… so that…). |
+| Acceptance Criteria | optional | Bullet lines (`- ` or `* `) become a real ADF bullet list in Jira. |
+| Priority | optional | Highest \| High \| Medium \| Low \| Lowest (default: Medium). |
+| Labels | optional | Comma- or semicolon-separated; pushed as Jira labels. |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Flat style
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+If `Issue Type` isn't present, the parser expects one row per story.
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| Epic Name | yes | Rows sharing an Epic Name are grouped. |
+| Epic Goal | optional | Becomes the epic's description. |
+| Story Summary | yes | Story title in Jira. (Or `Summary`.) |
+| User Story | optional | |
+| Acceptance Criteria | optional | |
+| Priority | optional | Default Medium. |
+| Labels | optional | Comma-separated. |
+
+See [`example.csv`](./example.csv) — it uses the Jira-export style.
+
+## Jira credentials
+
+You need:
+
+- **Base URL** — e.g. `https://yourcompany.atlassian.net`
+- **Email** — the Atlassian account email
+- **API Token** — create one at <https://id.atlassian.com/manage-profile/security/api-tokens>
+
+The destination project must allow `Epic` and `Story` issue types (default in most Jira projects).
+
+### Where credentials go
+
+- They live in browser memory (Zustand store) — **never** persisted to localStorage.
+- They are sent to `/api/jira/*` routes on this server, which forward them to your Jira instance over HTTPS using HTTP Basic auth.
+- Closing the tab forgets them.
+
+## Architecture
+
+```
+src/
+  app/
+    api/jira/projects/route.ts   # POST: list projects
+    api/jira/push/route.ts       # POST: create epics, then stories linked via parent
+    page.tsx                     # step-based shell
+  components/
+    Stepper.tsx
+    ImportStep.tsx               # paste/upload CSV
+    ReviewStep.tsx               # editable epic/story grid
+    ConnectStep.tsx              # creds + project picker
+    ConfirmStep.tsx              # preview + modal
+    ResultsView.tsx              # per-issue status + Jira links
+    ui/                          # Button, Card, Field, Badge
+  lib/
+    types.ts                     # Epic, Story, JiraCredentials, ...
+    parse.ts                     # CSV → { epics, issues } via papaparse
+    jira.ts                      # server-only Jira REST client (v3 + ADF)
+  store/
+    useAppStore.ts               # Zustand state (in-memory only)
+```
+
+Stories use Jira's modern `parent` field to link to their epic. Descriptions are converted to Atlassian Document Format (ADF) for the v3 API.
+
+## Roadmap (deliberately not yet built)
+
+- `.xlsx` upload (parse via `xlsx` package)
+- AI enhancement (OpenAI key in connect step → rewrite user stories + AC, with before/after preview)
+- Confluence publishing (space picker → generate structured page)
+- Field mapping UI for non-standard Jira schemas
+- Bulk retry for failed tickets
+- Activity log + processed-data CSV download
+
+## Scripts
+
+```bash
+npm run dev    # next dev with Turbopack
+npm run build  # production build
+npm run start  # serve production build
+npm run lint   # eslint
+```
